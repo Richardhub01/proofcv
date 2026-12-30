@@ -86,24 +86,61 @@ def check():
     done.add((cv["id"], job["id"]))
     step("Finished")
 
+STYLE = """
+:root{color-scheme:light;--bg:#eef1f6;--card:#fff;--ink:#14213d;--soft:#55607a;--have:#1f7a4d;--hidden:#a86f00;--missing:#b3261e;--mark:#fff1a8}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101828;--card:#1b263b;--ink:#eef2fb;--soft:#aab4ca;--have:#5fd39a;--hidden:#f2bd4b;--missing:#ff8a80;--mark:#5c5214}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",sans-serif}
+main{max-width:720px;margin:auto;padding:32px 18px}
+h1,h2,.score{font-family:Georgia,"Times New Roman",serif}
+h1{font-size:46px;line-height:1;margin:0 0 8px}
+.lead{color:var(--soft);margin:0 0 26px;font-size:18px}
+.summary,article{background:var(--card);border-radius:10px;padding:20px 22px}
+.score{font-size:26px;margin:0 0 12px}
+.bar{display:flex;gap:3px;height:14px;margin-bottom:12px}
+.bar i{flex:1;border-radius:3px;background:currentColor}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-weight:600}
+article{margin-top:14px;border-left:6px solid}
+.have{color:var(--have)}.hidden{color:var(--hidden)}.missing{color:var(--missing)}
+article h2,article p,blockquote{color:var(--ink)}
+h2{font-size:21px;margin:0}
+.tag{font-weight:700}
+blockquote{margin:10px 0;font:italic 17px/1.7 Georgia,serif}
+mark{background:var(--mark);color:inherit;padding:2px 5px}
+article p{margin:8px 0 0}
+footer{color:var(--soft);margin-top:26px;font-size:14px}
+"""
+ICONS = {"have": "\u2713", "hidden": "!", "missing": "\u2715"}
+
+def render():
+    e = lambda x: html.escape(str(x))
+    body = ""
+    if status[0] and status[0] != "Finished":
+        body += f"<p>Now: {e(status[0])}</p>"
+    if report:
+        name, rows = report
+        kind = lambda r: r.get("status") if r.get("status") in LABELS else "missing"
+        rows = sorted(rows, key=lambda r: list(LABELS).index(kind(r)))
+        count = {k: sum(kind(r) == k for r in rows) for k in LABELS}
+        body += (f"<div class='summary'><p class='score'>{count['have']} of {len(rows)} requirements shown in {e(name)}</p>"
+                 "<div class='bar' aria-hidden='true'>" + "".join(f"<i class='{kind(r)}'></i>" for r in rows) +
+                 "</div><div class='key'>" + "".join(f"<span class='{k}'>{ICONS[k]} {LABELS[k]}: {count[k]}</span>" for k in LABELS) +
+                 "</div></div>")
+        for r in rows:
+            k = kind(r)
+            quote = f"<blockquote><mark>{e(r.get('quote'))}</mark></blockquote>" if r.get("quote") else ""
+            body += (f"<article class='{k}'><h2>{e(r.get('requirement', ''))}</h2>"
+                     f"<span class='tag'>{ICONS[k]} {LABELS[k]}</span>{quote}<p>{e(r.get('tip', ''))}</p></article>")
+    else:
+        body += "<p>Put a file starting with “cv” and one starting with “job” in your Box folder.</p>"
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta http-equiv="refresh" content="60"><title>ProofCV</title><style>{STYLE}</style><main>'
+            "<h1>ProofCV</h1><p class='lead'>See what your CV really shows for this job.</p>" + body +
+            "<footer>Highlighted words are copied from the CV. Without a matching quote, an item is marked Missing.</footer></main></html>")
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = "<p>Put a file starting with “cv” and one starting with “job” in your Box folder.</p>"
-        if status[0] and status[0] != "Finished":
-            body += f"<p>Now: {html.escape(status[0])}</p>"
-        if report:
-            e = lambda x: html.escape(str(x))
-            body = f"<p>{e(report[0])}</p>" + "".join(
-                f"<section class='{e(r['status'])}'><h2>{e(r['requirement'])}</h2>"
-                f"<b>{e(LABELS.get(r['status'], r['status']))}</b><blockquote>{e(r['quote'])}</blockquote>"
-                f"<p>{e(r['tip'])}</p></section>" for r in report[1])
-        page = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-                '<meta http-equiv="refresh" content="20"><title>ProofCV</title><style>'
-                "body{font:16px/1.5 Georgia,serif;max-width:640px;margin:auto;padding:16px;background:#fff;"
-                "color:#14213d}section{border-left:8px solid;padding:0 14px;margin:20px 0}h2{font-size:18px;"
-                "margin:0}blockquote{margin:4px 0;font-style:italic}.have{border-color:#2a7f4f}"
-                ".hidden{border-color:#c98a00}.missing{border-color:#b3261e}</style>"
-                "<h1>ProofCV</h1>" + body)
+        page = render()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
